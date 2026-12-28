@@ -7,8 +7,8 @@
 name: Build APK
 
 # Déclenchement :
-# - workflow_dispatch : permet de lancer le build à la main via "Run workflow[span_5](start_span)"[span_5](end_span)
-# - push sur main : lance automatiquement le build à chaque commit sur main[span_6](start_span)[span_6](end_span)[span_7](start_span)[span_7](end_span)[span_8](start_span)[span_8](end_span)
+# - workflow_dispatch : permet de lancer le build à la main via "Run workflow"
+# - push sur main : lance automatiquement le build à chaque commit sur main
 on:
   workflow_dispatch:
   push:
@@ -34,7 +34,7 @@ jobs:
       GRADLE_OPTS: "-Dorg.gradle.daemon=false -Dorg.gradle.jvmargs=-Xmx3g"
 
     steps:
-      # 1. Récupération du code source du dépôt (build.gradle, settings.gradle, app/, etc.)[span_9](start_span)[span_9](end_span)
+      # 1. Récupération du code source du dépôt (build.gradle, settings.gradle, app/, etc.)
       - name: Checkout repository
         uses: actions/checkout@v4
 
@@ -85,12 +85,15 @@ jobs:
             "platforms;android-34" \
             "build-tools;34.0.0"
 
-          # Export des variables d'environnement pour les étapes suivantes
+          # Export des variables d'environnement (GITHUB_ENV) et du PATH (GITHUB_PATH)
           {
             echo "ANDROID_HOME=$SDK_ROOT"
             echo "ANDROID_SDK_ROOT=$SDK_ROOT"
-            echo "$SDK_ROOT/platform-tools"
           } >> "$GITHUB_ENV"
+          {
+            echo "$SDK_ROOT/platform-tools"
+            echo "$SDK_ROOT/cmdline-tools/latest/bin"
+          } >> "$GITHUB_PATH"
 
       # 5. Compilation du APK debug (utilise ./gradlew si exécutable, sinon gradle)
       - name: Assemble Debug APK
