@@ -1,27 +1,70 @@
+# ============================================================================
+# Workflow GitHub Actions : Build APK (PikaBusiness - Android WebView)
+# Objectif : Compiler un APK debug propre, vérifier qu'il n'est pas vide (0o),
+# et publier l'artifact téléchargeable depuis l'onglet Actions.
+# ============================================================================
+
 name: Build APK
 
+# Déclenchement :
+# - workflow_dispatch : permet de lancer le build à la main via "Run workflow[span_5](start_span)"[span_5](end_span)
+# - push sur main : lance automatiquement le build à chaque commit sur main[span_6](start_span)[span_6](end_span)[span_7](start_span)[span_7](end_span)[span_8](start_span)[span_8](end_span)
 on:
   workflow_dispatch:
   push:
-    branches: [ main ]
+    branches:
+      - main
+
+# Empêche deux builds concurrents sur la même branche de se marcher dessus
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+# Permissions explicites minimales (lecture du dépôt, pas d'écriture inutile)
+permissions:
+  contents: read
 
 jobs:
   build:
+    name: Build Debug APK & Verify Artifact
     runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    env:
+      GRADLE_OPTS: "-Dorg.gradle.daemon=false -Dorg.gradle.jvmargs=-Xmx3g"
+
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      # 1. Récupération du code source du dépôt (build.gradle, settings.gradle, app/, etc.)[span_9](start_span)[span_9](end_span)
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # 2. Installation de Java 17 (Temurin) requis par Android SDK 34 / AGP
+      - name: Setup Java 17 (Temurin)
+        uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
-          java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
-      - name: Setup Android SDK 34
+          distribution: "temurin"
+          java-version: "17"
+          cache: "gradle"
+
+      # 3. Configuration et cache Gradle pour accélérer les builds suivants
+      - name: Setup Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
+      # 4. Préparation du SDK Android 34 (réutilise le SDK préinstallé si présent,
+      #    sinon télécharge les command-line tools Google et accepte les licences)
+      - name: Setup Android SDK 34 & Licenses
+        shell: bash
         run: |
-          set -e
+          set -euo pipefail
+
           SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Android/Sdk}}"
           mkdir -p "$SDK_ROOT/cmdline-tools"
-          SDKMANAGER=$(find "$SDK_ROOT" -name sdkmanager -type f 2>/dev/null | head -n 1 || true)
+
+          # Recherche d'un sdkmanager déjà présent sur le runner
+          SDKMANAGER="$(find "$SDK_ROOT" -name sdkmanager -type f 2>/dev/null | head -n 1 || true)"
+
           if [ -z "$SDKMANAGER" ]; then
+            echo "sdkmanager introuvable, téléchargement des Android Command Line Tools..."
             curl -fsSL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o /tmp/cmdline-tools.zip
             unzip -q /tmp/cmdline-tools.zip -d "$SDK_ROOT/cmdline-tools"
             if [ -d "$SDK_ROOT/cmdline-tools/cmdline-tools" ]; then
@@ -30,14 +73,82 @@ jobs:
             fi
             SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
           fi
+
+          chmod +x "$SDKMANAGER" || true
+
+          echo "Acceptation des licences Android..."
           yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
-          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
-          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
-      - name: Build Debug APK
-        run: gradle assembleDebug --stacktrace
-      - name: Upload APK
+
+          echo "Installation de platform-tools, android-34 et build-tools 34.0.0..."
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" \
+            "platform-tools" \
+            "platforms;android-34" \
+            "build-tools;34.0.0"
+
+          # Export des variables d'environnement pour les étapes suivantes
+          {
+            echo "ANDROID_HOME=$SDK_ROOT"
+            echo "ANDROID_SDK_ROOT=$SDK_ROOT"
+            echo "$SDK_ROOT/platform-tools"
+          } >> "$GITHUB_ENV"
+
+      # 5. Compilation du APK debug (utilise ./gradlew si exécutable, sinon gradle)
+      - name: Assemble Debug APK
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [ -x "./gradlew" ]; then
+            echo "Utilisation du wrapper ./gradlew..."
+            ./gradlew assembleDebug --stacktrace --info
+          else
+            echo "Utilisation de gradle système..."
+            gradle assembleDebug --stacktrace --info
+          fi
+
+      # 6. Vérification détaillée des fichiers APK générés (anti-0o / anti-artifact vide)
+      - name: Inspect and verify generated APK files
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          echo "Contenu de app/build/outputs/apk :"
+          find app/build/outputs/apk -type f -exec ls -lh {} + 2>/dev/null || true
+
+          APK_COUNT="$(find app/build/outputs/apk -type f -name '*.apk' | wc -l | tr -d ' ')"
+          echo "Nombre de fichiers .apk trouvés : $APK_COUNT"
+
+          if [ "$APK_COUNT" -eq 0 ]; then
+            echo "ERREUR : Aucun fichier .apk n'a été généré."
+            exit 1
+          fi
+
+          while IFS= read -r apk; do
+            if [ ! -s "$apk" ]; then
+              echo "ERREUR : Le fichier APK est vide (0 octet) : $apk"
+              exit 1
+            fi
+            echo "OK APK valide : $apk ($(du -h "$apk" | cut -f1))"
+          done < <(find app/build/outputs/apk -type f -name '*.apk')
+
+      # 7. Publication de l'artifact (échoue si aucun .apk n'est trouvé)
+      - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: PikaBusiness-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: app/build/outputs/apk/**/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      # 8. Résumé lisible dans l'onglet Summary du run GitHub Actions
+      - name: Write build summary
+        shell: bash
+        run: |
+          {
+            echo "### Résultat du build PikaBusiness"
+            echo ""
+            echo "- Branche : \`${GITHUB_REF_NAME}\`"
+            echo "- Commit : \`${GITHUB_SHA}\`"
+            echo "- Fichiers APK générés :"
+            find app/build/outputs/apk -type f -name '*.apk' -exec ls -lh {} + | awk '{print "  - " $9 " (" $5 ")"}'
+          } >> "$GITHUB_STEP_SUMMARY"
