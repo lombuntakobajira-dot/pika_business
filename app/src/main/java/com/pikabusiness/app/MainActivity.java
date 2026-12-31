@@ -89,7 +89,7 @@ public class MainActivity extends Activity {
             public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
                 CookieManager.getInstance().flush();
-                injecterBoutonLuneEtTheme(lireTheme());
+                injecterThemeEtBoutonConditionnel(lireTheme(), url);
             }
 
             @Override
@@ -174,9 +174,16 @@ public class MainActivity extends Activity {
         getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit().putString(KEY_THEME, mode).apply();
     }
 
-    private void injecterBoutonLuneEtTheme(String modeActuel) {
+    private void injecterThemeEtBoutonConditionnel(String modeActuel, String currentUrl) {
+        String safeUrl = currentUrl == null ? "" : currentUrl.toLowerCase();
+        boolean showButton = safeUrl.contains("dashboard.php") || safeUrl.contains("connexion.php");
+        boolean isDashboard = safeUrl.contains("dashboard.php");
+
         String js = "(function(){"
             + "var mode='" + modeActuel + "';"
+            + "var showBtn=" + (showButton ? "true" : "false") + ";"
+            + "var isDash=" + (isDashboard ? "true" : "false") + ";"
+
             + "function applyTheme(m){"
             + "  var st=document.getElementById('pika_theme_style');"
             + "  if(!st){st=document.createElement('style');st.id='pika_theme_style';document.head.appendChild(st);}"
@@ -184,7 +191,7 @@ public class MainActivity extends Activity {
             + "  if(!ov){"
             + "    ov=document.createElement('div');"
             + "    ov.id='pika_eye_overlay';"
-            + "    ov.style.cssText='position:fixed;inset:0;pointer-events:none;z-index:2147483640;transition:background 0.2s ease;';"
+            + "    ov.style.cssText='position:fixed;inset:0;pointer-events:none;z-index:20;transition:background 0.2s ease;';"
             + "    document.body.appendChild(ov);"
             + "  }"
             + "  if(m==='noir'){"
@@ -203,17 +210,39 @@ public class MainActivity extends Activity {
             + "    ov.style.mixBlendMode='normal';"
             + "  }"
             + "}"
-            + "if(!document.getElementById('pika_moon_fixed')){"
+
+            + "function findChefBadge(){"
+            + "  var all=document.querySelectorAll('a,button,div,span');"
+            + "  for(var i=0;i<all.length;i++){"
+            + "    var t=(all[i].textContent||'').trim();"
+            + "    if(t.indexOf('Chef')!==-1 && all[i].offsetHeight>0 && all[i].offsetHeight<95){"
+            + "      return all[i];"
+            + "    }"
+            + "  }"
+            + "  return null;"
+            + "}"
+
+            + "function removeButton(){"
+            + "  var w=document.getElementById('pika_moon_wrap');"
+            + "  var m=document.getElementById('pika_moon_menu');"
+            + "  if(w && w.parentNode) w.parentNode.removeChild(w);"
+            + "  if(m && m.parentNode) m.parentNode.removeChild(m);"
+            + "}"
+
+            + "function mountButton(){"
+            + "  removeButton();"
+            + "  if(!showBtn) return;"
             + "  var wrap=document.createElement('div');"
-            + "  wrap.id='pika_moon_fixed';"
-            + "  wrap.style.cssText='position:fixed;top:16px;left:53%;transform:translateX(-50%);z-index:2147483646;';"
+            + "  wrap.id='pika_moon_wrap';"
+            + "  var menu=document.createElement('div');"
+            + "  menu.id='pika_moon_menu';"
+            + "  menu.style.cssText='display:none;position:fixed;min-width:128px;background:#09090b;border:1px solid #3f3f46;border-radius:12px;padding:6px;box-shadow:0 12px 28px rgba(0,0,0,0.8);z-index:2147483647;';"
+
             + "  var btn=document.createElement('button');"
             + "  btn.type='button';"
             + "  btn.innerHTML='&#127769; Couleur';"
-            + "  btn.style.cssText='background:rgba(10,10,10,0.92);color:#fef08a;border:1px solid rgba(254,240,138,0.45);border-radius:999px;padding:5px 11px;font-size:11px;font-weight:700;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,0.55);white-space:nowrap;';"
-            + "  var menu=document.createElement('div');"
-            + "  menu.id='pika_moon_menu';"
-            + "  menu.style.cssText='display:none;position:fixed;top:52px;left:53%;transform:translateX(-50%);min-width:126px;background:#09090b;border:1px solid #3f3f46;border-radius:12px;padding:6px;box-shadow:0 12px 28px rgba(0,0,0,0.75);z-index:2147483647;';"
+            + "  btn.style.cssText='background:rgba(10,10,10,0.94);color:#fef08a;border:1px solid rgba(254,240,138,0.5);border-radius:999px;padding:6px 12px;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap;box-shadow:0 4px 14px rgba(0,0,0,0.55);';"
+
             + "  function addOpt(label,val){"
             + "    var b=document.createElement('button');"
             + "    b.type='button';"
@@ -225,13 +254,36 @@ public class MainActivity extends Activity {
             + "  addOpt('Noir','noir');"
             + "  addOpt('Jaune','jaune');"
             + "  addOpt('Original','original');"
+
+            + "  var chef=isDash ? findChefBadge() : null;"
+            + "  if(isDash && !chef){"
+            + "    wrap.style.cssText='position:fixed;top:16px;right:14px;z-index:15;';"
+            + "    menu.style.top='54px';menu.style.right='14px';"
+            + "    wrap.appendChild(btn);"
+            + "    document.body.appendChild(wrap);"
+            + "  }else if(isDash && chef){"
+            + "    var r=chef.getBoundingClientRect();"
+            + "    var topY=Math.round(r.bottom + 8);"
+            + "    var rightX=Math.max(14, Math.round(window.innerWidth - r.right));"
+            + "    wrap.style.cssText='position:fixed;top:'+topY+'px;right:'+rightX+'px;z-index:15;';"
+            + "    menu.style.top=(topY+38)+'px';menu.style.right=rightX+'px';"
+            + "    wrap.appendChild(btn);"
+            + "    document.body.appendChild(wrap);"
+            + "  }else{"
+            + "    wrap.style.cssText='position:fixed;top:16px;right:14px;z-index:15;';"
+            + "    menu.style.top='54px';menu.style.right='14px';"
+            + "    wrap.appendChild(btn);"
+            + "    document.body.appendChild(wrap);"
+            + "  }"
+
             + "  btn.onclick=function(e){e.stopPropagation();menu.style.display=(menu.style.display==='block'?'none':'block');};"
             + "  document.addEventListener('click',function(){menu.style.display='none';});"
-            + "  wrap.appendChild(btn);"
-            + "  document.body.appendChild(wrap);"
             + "  document.body.appendChild(menu);"
             + "}"
+
             + "applyTheme(mode);"
+            + "mountButton();"
+
             + "if(!window.__pikaThemeObserver){"
             + "  window.__pikaThemeObserver=new MutationObserver(function(){"
             + "    if(!document.getElementById('pika_eye_overlay')) applyTheme(mode);"
