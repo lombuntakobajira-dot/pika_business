@@ -6,15 +6,12 @@ import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.graphics.Color;
-import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Environment;
-import android.view.Gravity;
-import android.view.ViewGroup;
 import android.webkit.CookieManager;
 import android.webkit.DownloadListener;
+import android.webkit.JavascriptInterface;
 import android.webkit.URLUtil;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -23,68 +20,22 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
-import android.widget.Button;
-import android.widget.LinearLayout;
 import android.widget.Toast;
 
 public class MainActivity extends Activity {
     private WebView webView;
-    private LinearLayout barButtons;
-    private Button btnNoir;
-    private Button btnBleu;
-    private Button btnAmbre;
-
     private ValueCallback<Uri[]> filePathCallback;
     private static final int FILE_CHOOSER_REQUEST_CODE = 1001;
     private static final String START_URL = "http://pika-investi.atwebpages.com/connexion.php";
     private static final String PREFS_NAME = "pika_theme_prefs";
-    private static final String KEY_MODE = "night_mode";
-
-    private static final int MODE_NOIR = 1;
-    private static final int MODE_BLEU = 2;
-    private static final int MODE_AMBRE = 3;
+    private static final String KEY_THEME = "pika_theme_mode"; // original | noir | lumiere
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setLayoutParams(new ViewGroup.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.MATCH_PARENT
-        ));
-        root.setBackgroundColor(Color.BLACK);
-
         webView = new WebView(this);
-        LinearLayout.LayoutParams webParams = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            0,
-            1f
-        );
-        webView.setLayoutParams(webParams);
-        root.addView(webView);
-
-        barButtons = new LinearLayout(this);
-        barButtons.setOrientation(LinearLayout.HORIZONTAL);
-        barButtons.setGravity(Gravity.CENTER);
-        barButtons.setPadding(16, 12, 16, 12);
-        barButtons.setBackgroundColor(Color.parseColor("#0D0D0D"));
-
-        btnNoir = creerBouton("Nuit Noire", Color.parseColor("#2ECC71"));
-        btnBleu = creerBouton("Nuit Bleue", Color.parseColor("#38BDF8"));
-        btnAmbre = creerBouton("Nuit Ambrée", Color.parseColor("#F59E0B"));
-
-        btnNoir.setOnClickListener(v -> appliquerModeNuit(MODE_NOIR));
-        btnBleu.setOnClickListener(v -> appliquerModeNuit(MODE_BLEU));
-        btnAmbre.setOnClickListener(v -> appliquerModeNuit(MODE_AMBRE));
-
-        barButtons.addView(btnNoir);
-        barButtons.addView(btnBleu);
-        barButtons.addView(btnAmbre);
-        root.addView(barButtons);
-
-        setContentView(root);
+        setContentView(webView);
 
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -99,6 +50,8 @@ public class MainActivity extends Activity {
         CookieManager cookieManager = CookieManager.getInstance();
         cookieManager.setAcceptCookie(true);
         cookieManager.setAcceptThirdPartyCookies(webView, true);
+
+        webView.addJavascriptInterface(new ThemeBridge(), "PikaAndroidTheme");
 
         webView.setWebViewClient(new WebViewClient() {
             @Override
@@ -136,7 +89,7 @@ public class MainActivity extends Activity {
             public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
                 CookieManager.getInstance().flush();
-                appliquerModeNuit(lireModeSauvegarde());
+                injecterBoutonLuneEtTheme(lireTheme());
             }
 
             @Override
@@ -210,103 +163,88 @@ public class MainActivity extends Activity {
             }
         });
 
-        appliquerStyleBoutons(lireModeSauvegarde());
         webView.loadUrl(START_URL);
     }
 
-    private Button creerBouton(String texte, int accentColor) {
-        Button btn = new Button(this);
-        btn.setText(texte);
-        btn.setAllCaps(false);
-        btn.setTextSize(12f);
-        btn.setTextColor(Color.WHITE);
-        btn.setSingleLine(true);
-
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        params.setMargins(6, 0, 6, 0);
-        btn.setLayoutParams(params);
-
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(20f);
-        bg.setColor(Color.parseColor("#1A1A1A"));
-        bg.setStroke(2, accentColor);
-        btn.setBackground(bg);
-
-        return btn;
+    private String lireTheme() {
+        return getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getString(KEY_THEME, "original");
     }
 
-    private int lireModeSauvegarde() {
-        SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
-        return prefs.getInt(KEY_MODE, MODE_NOIR);
+    private void sauvegarderTheme(String mode) {
+        getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit().putString(KEY_THEME, mode).apply();
     }
 
-    private void enregistrerMode(int mode) {
-        getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
-            .edit()
-            .putInt(KEY_MODE, mode)
-            .apply();
-    }
-
-    private void appliquerStyleBoutons(int modeActif) {
-        styliserBouton(btnNoir, Color.parseColor("#2ECC71"), modeActif == MODE_NOIR);
-        styliserBouton(btnBleu, Color.parseColor("#38BDF8"), modeActif == MODE_BLEU);
-        styliserBouton(btnAmbre, Color.parseColor("#F59E0B"), modeActif == MODE_AMBRE);
-    }
-
-    private void styliserBouton(Button btn, int accent, boolean actif) {
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(20f);
-        bg.setColor(actif ? accent : Color.parseColor("#1A1A1A"));
-        bg.setStroke(2, accent);
-        btn.setBackground(bg);
-        btn.setTextColor(actif ? Color.BLACK : Color.WHITE);
-    }
-
-    private void appliquerModeNuit(int mode) {
-        enregistrerMode(mode);
-        appliquerStyleBoutons(mode);
-
-        String overlayRgba;
-        String barBg;
-        String label;
-
-        if (mode == MODE_BLEU) {
-            overlayRgba = "rgba(15, 55, 110, 0.28)";
-            barBg = "#091526";
-            label = "Nuit Bleue";
-        } else if (mode == MODE_AMBRE) {
-            overlayRgba = "rgba(140, 85, 15, 0.26)";
-            barBg = "#1B130B";
-            label = "Nuit Ambrée";
-        } else {
-            overlayRgba = "rgba(0, 0, 0, 0.14)";
-            barBg = "#0A0A0A";
-            label = "Nuit Noire";
-        }
-
-        barButtons.setBackgroundColor(Color.parseColor(barBg));
-        webView.setBackgroundColor(Color.parseColor(barBg));
-
+    private void injecterBoutonLuneEtTheme(String modeActuel) {
         String js = "(function(){"
-            + "var id='pika_night_overlay';"
-            + "var el=document.getElementById(id);"
-            + "if(!el){"
-            + "  el=document.createElement('div');"
-            + "  el.id=id;"
-            + "  el.style.position='fixed';"
-            + "  el.style.inset='0';"
-            + "  el.style.pointerEvents='none';"
-            + "  el.style.zIndex='2147483647';"
-            + "  el.style.mixBlendMode='multiply';"
-            + "  document.body.appendChild(el);"
+            + "var mode='" + modeActuel + "';"
+            + "function applyTheme(m){"
+            + "  var st=document.getElementById('pika_theme_style');"
+            + "  if(!st){st=document.createElement('style');st.id='pika_theme_style';document.head.appendChild(st);}"
+            + "  if(m==='noir'){"
+            + "    st.textContent='html,body{background:#000000!important;color:#ffffff!important;} "
+            + "      .card,.box,.panel,[class*=\"card\"],[class*=\"box\"],nav,footer{background:#090909!important;border-color:#1f2937!important;}';"
+            + "  }else if(m==='lumiere'){"
+            + "    st.textContent='html,body{background:#f3f4f6!important;color:#111827!important;} "
+            + "      .card,.box,.panel,[class*=\"card\"],[class*=\"box\"],nav,footer{background:#ffffff!important;color:#111827!important;border-color:#d1d5db!important;} "
+            + "      a,span,p,h1,h2,h3,h4,div{color:#111827;}';"
+            + "  }else{"
+            + "    st.textContent='';"
+            + "  }"
             + "}"
-            + "el.style.background='" + overlayRgba + "';"
+            + "function findChefBadge(){"
+            + "  var all=document.querySelectorAll('a,button,div,span');"
+            + "  for(var i=0;i<all.length;i++){"
+            + "    var t=(all[i].textContent||'').trim();"
+            + "    if(t.indexOf('Chef')!==-1 && t.indexOf('Senior')!==-1 && all[i].offsetHeight>0 && all[i].offsetHeight<90){"
+            + "      return all[i];"
+            + "    }"
+            + "  }"
+            + "  return null;"
+            + "}"
+            + "var badge=findChefBadge();"
+            + "if(badge && !document.getElementById('pika_moon_wrap')){"
+            + "  var wrap=document.createElement('span');"
+            + "  wrap.id='pika_moon_wrap';"
+            + "  wrap.style.cssText='position:relative;display:inline-flex;align-items:center;margin-left:8px;vertical-align:middle;z-index:99999;';"
+            + "  var btn=document.createElement('button');"
+            + "  btn.type='button';"
+            + "  btn.innerHTML='&#127769; Couleur';"
+            + "  btn.style.cssText='background:rgba(15,23,42,0.88);color:#fff;border:1px solid rgba(255,255,255,0.28);border-radius:999px;padding:5px 10px;font-size:11px;font-weight:700;cursor:pointer;';"
+            + "  var menu=document.createElement('div');"
+            + "  menu.id='pika_moon_menu';"
+            + "  menu.style.cssText='display:none;position:absolute;top:34px;right:0;min-width:132px;background:#111827;border:1px solid #374151;border-radius:12px;padding:6px;box-shadow:0 10px 25px rgba(0,0,0,0.5);z-index:100000;';"
+            + "  function addOpt(label,val){"
+            + "    var b=document.createElement('button');"
+            + "    b.type='button';"
+            + "    b.textContent=label;"
+            + "    b.style.cssText='display:block;width:100%;text-align:left;background:transparent;color:#fff;border:0;padding:8px 10px;border-radius:8px;font-size:12px;cursor:pointer;';"
+            + "    b.onclick=function(e){e.stopPropagation();applyTheme(val);menu.style.display='none';if(window.PikaAndroidTheme){PikaAndroidTheme.setTheme(val);}};"
+            + "    menu.appendChild(b);"
+            + "  }"
+            + "  addOpt('Noir','noir');"
+            + "  addOpt('Lumière','lumiere');"
+            + "  addOpt('Original','original');"
+            + "  btn.onclick=function(e){e.stopPropagation();menu.style.display=(menu.style.display==='block'?'none':'block');};"
+            + "  document.addEventListener('click',function(){menu.style.display='none';});"
+            + "  wrap.appendChild(btn);"
+            + "  wrap.appendChild(menu);"
+            + "  badge.parentNode.insertBefore(wrap,badge.nextSibling);"
+            + "}"
+            + "applyTheme(mode);"
             + "})();";
 
-        if (webView != null) {
-            webView.evaluateJavascript(js, null);
+        webView.evaluateJavascript(js, null);
+    }
+
+    private class ThemeBridge {
+        @JavascriptInterface
+        public void setTheme(final String mode) {
+            runOnUiThread(() -> {
+                sauvegarderTheme(mode);
+                String label = "noir".equals(mode) ? "Noir" : ("lumiere".equals(mode) ? "Lumière" : "Original");
+                Toast.makeText(MainActivity.this, "Couleur : " + label, Toast.LENGTH_SHORT).show();
+            });
         }
-        Toast.makeText(this, label + " activée", Toast.LENGTH_SHORT).show();
     }
 
     @Override
